@@ -3,9 +3,10 @@ cmake_minimum_required(VERSION 3.24)
 if(POLICY CMP0141)
     cmake_policy(SET CMP0141 NEW)
 endif()
-if(MSVC AND NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
+set(CMAKE_POLICY_DEFAULT_CMP0141 NEW)
+if(CMAKE_HOST_WIN32 AND NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
     # Embedded (/Z7) avoids mspdbsrv.exe RPC dependencies in parallel/sandboxed builds.
-    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "Embedded")
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "Embedded" CACHE STRING "MSVC debug info format")
 endif()
 
 project(unifierRam

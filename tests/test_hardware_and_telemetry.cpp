@@ -21,7 +21,7 @@ public:
     bool adapterQueryOk{true};
     hardware::SystemMemorySnapshot systemSnapshot{};
     std::vector<hardware::AdapterMemorySample> adapterSamples{};
-    std::atomic<int> captureCalls{0};
+    mutable std::atomic<int> captureCalls{0};
 
     bool QuerySystemMemory(hardware::SystemMemorySnapshot& outSystem) const override {
         if (!systemQueryOk) {
