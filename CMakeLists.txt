@@ -1,0 +1,109 @@
+cmake_minimum_required(VERSION 3.24)
+
+if(POLICY CMP0141)
+    cmake_policy(SET CMP0141 NEW)
+endif()
+if(MSVC AND NOT DEFINED CMAKE_MSVC_DEBUG_INFORMATION_FORMAT)
+    # Embedded (/Z7) avoids mspdbsrv.exe RPC dependencies in parallel/sandboxed builds.
+    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "Embedded")
+endif()
+
+project(unifierRam
+    VERSION 0.1.0
+    DESCRIPTION "Unified Memory Intelligence & Performance Optimization Platform for Windows 11"
+    LANGUAGES CXX
+)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT WIN32)
+    message(FATAL_ERROR "unifierRam targets Windows 11 x64.")
+endif()
+
+option(UNIFIERRAM_BUILD_TESTS "Build native unit and integration tests" ON)
+option(UNIFIERRAM_FETCH_GTEST "Fetch GoogleTest via FetchContent when not installed locally" OFF)
+
+function(unifierram_apply_compiler_defaults target_name)
+    target_compile_features(${target_name} PUBLIC cxx_std_20)
+    target_compile_definitions(${target_name} PRIVATE
+        UNICODE
+        _UNICODE
+        WIN32_LEAN_AND_MEAN
+        NOMINMAX
+    )
+    if(MSVC)
+        target_compile_options(${target_name} PRIVATE
+            /W4
+            /WX
+            /permissive-
+            /EHsc
+            /utf-8
+        )
+    endif()
+endfunction()
+
+# Milestone 1: standalone hardware and memory inventory probe
+add_executable(unifierRam_probe
+    src/main.cpp
+)
+unifierram_apply_compiler_defaults(unifierRam_probe)
+target_link_libraries(unifierRam_probe PRIVATE
+    dxgi
+)
+
+# Milestones 2-5: native core library
+add_library(unifierRam_core STATIC
+    core/safety/safety_limits.cpp
+    core/hardware/adapter_discovery.cpp
+    core/monitoring/telemetry_pipeline.cpp
+    core/monitoring/telemetry_collector.cpp
+    core/memory/pressure_detector.cpp
+    core/memory/policy_engine.cpp
+)
+unifierram_apply_compiler_defaults(unifierRam_core)
+target_include_directories(unifierRam_core PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+target_link_libraries(unifierRam_core PUBLIC
+    dxgi
+    d3d12
+)
+
+if(UNIFIERRAM_BUILD_TESTS)
+    enable_testing()
+
+    find_package(GTest CONFIG QUIET)
+    set(UNIFIERRAM_GTEST_TARGET "")
+
+    if(GTest_FOUND)
+        set(UNIFIERRAM_GTEST_TARGET GTest::gtest_main)
+    elseif(UNIFIERRAM_FETCH_GTEST)
+        include(FetchContent)
+        FetchContent_Declare(
+            googletest
+            URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.zip
+            DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        )
+        set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
+        FetchContent_MakeAvailable(googletest)
+        set(UNIFIERRAM_GTEST_TARGET GTest::gtest_main)
+    endif()
+
+    add_executable(unifierRam_tests
+        tests/test_hardware_and_telemetry.cpp
+        tests/test_pressure_and_policy.cpp
+    )
+    unifierram_apply_compiler_defaults(unifierRam_tests)
+    target_link_libraries(unifierRam_tests PRIVATE
+        unifierRam_core
+    )
+
+    if(UNIFIERRAM_GTEST_TARGET)
+        target_compile_definitions(unifierRam_tests PRIVATE UNIFIERRAM_HAS_GTEST=1)
+        target_link_libraries(unifierRam_tests PRIVATE ${UNIFIERRAM_GTEST_TARGET})
+    endif()
+
+    add_test(NAME unifierRam_tests COMMAND unifierRam_tests)
+endif()

@@ -1,0 +1,37 @@
+# Build outputs
+build/
+out/
+_deps/
+Testing/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+
+# Visual Studio / MSVC / C#
+.vs/
+*.user
+*.suo
+*.sln.docstates
+*.pdb
+*.ilk
+*.obj
+*.idb
+*.tlog
+*.log
+x64/
+Debug/
+Release/
+RelWithDebInfo/
+MinSizeRel/
+bin/
+obj/
+
+# Databases & local telemetry
+*.db
+*.sqlite
+*.sqlite3
+
+# OS & Editors
+Thumbs.db
+Desktop.ini
+.DS_Store
