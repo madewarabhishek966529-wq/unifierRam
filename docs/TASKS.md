@@ -24,6 +24,12 @@
 - [x] Native CLI (`apps/cli/main.cpp` -> `unifierRam_cli.exe`)
 - [x] Safety, optimization, SQLite, D3D12 experiment, and SDK tests (`tests/`)
 
+## Milestone 10: Security, IPC, Soak & Overhead Validation
+- [x] Versioned, bounded local named-pipe protocol with strict command allowlist (`apps/service/ipc_protocol.*`)
+- [x] Restrictive SDDL (`D:P` current user SID + `SYSTEM`), `PIPE_REJECT_REMOTE_CLIENTS`, and caller SID impersonation check (`apps/service/named_pipe_ipc.*`)
+- [x] Unprivileged service host daemon (`apps/service/service_host.*`, `apps/service/main.cpp` -> `unifierRam_service_host.exe`)
+- [x] IPC security, protocol fuzz/validation, 2000-cycle soak test, and live idle CPU/RAM overhead measurement (`tests/test_ipc_and_soak.cpp`, `unifierRam_cli.exe --benchmark-overhead`)
+
 ## Upcoming Milestones
 - [ ] Milestone 7: WinUI 3 desktop dashboard (`apps/desktop/`, requires .NET 8 SDK + Windows App SDK)
-- [ ] Milestone 10–11: Service host (if justified), soak tests, WPR/GPUView validation, installer packaging
+- [ ] Milestone 11: WPR/GPUView benchmark reports, signed installer, and release packaging

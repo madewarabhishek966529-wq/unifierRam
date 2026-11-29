@@ -99,6 +99,26 @@ target_link_libraries(unifierRam_cli PRIVATE
     unifierRam_core
 )
 
+# Milestone 10: ACL-hardened local named-pipe IPC and unprivileged service host
+add_library(unifierRam_service_core STATIC
+    apps/service/ipc_protocol.cpp
+    apps/service/named_pipe_ipc.cpp
+    apps/service/service_host.cpp
+)
+unifierram_apply_compiler_defaults(unifierRam_service_core)
+target_link_libraries(unifierRam_service_core PUBLIC
+    unifierRam_core
+    advapi32
+)
+
+add_executable(unifierRam_service_host
+    apps/service/main.cpp
+)
+unifierram_apply_compiler_defaults(unifierRam_service_host)
+target_link_libraries(unifierRam_service_host PRIVATE
+    unifierRam_service_core
+)
+
 if(UNIFIERRAM_BUILD_TESTS)
     enable_testing()
 
@@ -124,11 +144,13 @@ if(UNIFIERRAM_BUILD_TESTS)
         tests/test_pressure_and_policy.cpp
         tests/test_safety_and_optimization.cpp
         tests/test_graphics_and_sdk.cpp
+        tests/test_ipc_and_soak.cpp
     )
     unifierram_apply_compiler_defaults(unifierRam_tests)
     target_link_libraries(unifierRam_tests PRIVATE
         unifierRam_core
         unifierRam_sdk
+        unifierRam_service_core
     )
 
     if(UNIFIERRAM_GTEST_TARGET)

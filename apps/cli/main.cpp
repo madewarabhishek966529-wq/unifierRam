@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <psapi.h>
 
 #include "core/graphics/d3d12_experiment.hpp"
 #include "core/hardware/adapter_discovery.hpp"
@@ -34,7 +35,8 @@ void PrintUsage() {
         << "  unifierRam_cli.exe --monitor <seconds> [--interval-ms <ms>] [--profile <name>]\n"
         << "  unifierRam_cli.exe --experiment [--adapter <idx>] [--iterations <n>] [--size-kb <kb>]\n"
         << "                     [--buffers <n>] [--profile <name>] [--db <path>]\n"
-        << "  unifierRam_cli.exe --history [--db <path>]\n";
+        << "  unifierRam_cli.exe --history [--db <path>]\n"
+        << "  unifierRam_cli.exe --benchmark-overhead [--duration <sec>] [--interval-ms <ms>]\n";
 }
 
 bool ParseUInt32(const char* text, std::uint32_t& outValue) {
@@ -261,15 +263,89 @@ int PrintHistory(const std::string& dbPath) {
     return 0;
 }
 
+std::uint64_t FileTimeToTicks100Ns(const FILETIME& ft) noexcept {
+    ULARGE_INTEGER uli{};
+    uli.LowPart = ft.dwLowDateTime;
+    uli.HighPart = ft.dwHighDateTime;
+    return uli.QuadPart;
+}
+
+int RunOverheadCheck(
+    const optimization::WorkloadProfile& profile,
+    std::uint32_t seconds,
+    std::uint32_t intervalMs) {
+    hardware::DxgiD3d12HardwareProbe probe;
+    monitoring::BoundedTelemetryPipeline pipeline(256);
+    memory::PressureDetector detector(profile.pressureThresholds);
+    memory::PolicyEngine policy;
+
+    // Warm up D3D12 architecture cache once before measuring steady-state idle overhead.
+    (void)probe;
+    monitoring::TelemetryCollector collector(
+        probe,
+        pipeline,
+        monitoring::CollectorConfig{std::chrono::milliseconds(intervalMs), true},
+        [&](const monitoring::TelemetrySnapshot& snap) {
+            const auto now = std::chrono::steady_clock::now();
+            const auto evals = detector.EvaluateSnapshot(snap, now);
+            for (std::size_t i = 0; i < evals.size(); ++i) {
+                (void)policy.Recommend(snap.adapters[i], snap.systemMemory, evals[i]);
+            }
+        });
+    (void)collector.CollectOnce();
+
+    FILETIME createStart{}, exitStart{}, kernelStart{}, userStart{};
+    FILETIME createEnd{}, exitEnd{}, kernelEnd{}, userEnd{};
+    GetProcessTimes(GetCurrentProcess(), &createStart, &exitStart, &kernelStart, &userStart);
+    const auto wallStart = std::chrono::steady_clock::now();
+
+    collector.Start();
+    std::this_thread::sleep_for(std::chrono::seconds(seconds));
+    collector.Stop();
+
+    const auto wallEnd = std::chrono::steady_clock::now();
+    GetProcessTimes(GetCurrentProcess(), &createEnd, &exitEnd, &kernelEnd, &userEnd);
+
+    SYSTEM_INFO sysInfo{};
+    GetSystemInfo(&sysInfo);
+    const std::uint32_t logicalCpus = (sysInfo.dwNumberOfProcessors > 0) ? sysInfo.dwNumberOfProcessors : 1;
+
+    const double wallMs = std::chrono::duration<double, std::milli>(wallEnd - wallStart).count();
+    const double procCpuMs =
+        static_cast<double>(
+            (FileTimeToTicks100Ns(kernelEnd) - FileTimeToTicks100Ns(kernelStart)) +
+            (FileTimeToTicks100Ns(userEnd) - FileTimeToTicks100Ns(userStart))) /
+        10000.0;
+    const double cpuPct = (wallMs > 0.0) ? ((procCpuMs / (wallMs * logicalCpus)) * 100.0) : 0.0;
+
+    PROCESS_MEMORY_COUNTERS pmc{};
+    const bool memOk = K32GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)) != FALSE;
+
+    std::cout << "unifierRam Idle Monitoring Overhead Measurement\n"
+              << "===============================================\n"
+              << std::fixed << std::setprecision(3)
+              << "  Duration / Interval : " << seconds << "s / " << collector.Interval().count() << "ms\n"
+              << "  Snapshots Captured  : " << pipeline.Size() << " (dropped " << pipeline.DroppedCount() << ")\n"
+              << "  Process CPU Time    : " << procCpuMs << " ms across " << logicalCpus << " logical CPUs\n"
+              << "  Avg Idle CPU Usage  : " << cpuPct << "% (target < 1.000%)\n";
+    if (memOk) {
+        std::cout << "  Working Set RAM     : " << safety::FormatBytes(pmc.WorkingSetSize) << "\n"
+                  << "  Peak Working Set    : " << safety::FormatBytes(pmc.PeakWorkingSetSize)
+                  << " (target < 100 MiB)\n";
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
 
-    enum class Mode { Inventory, Monitor, Experiment, History };
+    enum class Mode { Inventory, Monitor, Experiment, History, BenchmarkOverhead };
     Mode mode = Mode::Inventory;
     std::string profileName = "Balanced";
     std::uint32_t monitorSeconds = 5;
+    std::uint32_t durationSeconds = 4;
     std::uint32_t intervalMs = 1000;
     std::uint32_t adapterIndex = 0;
     std::uint32_t iterations = 30;
@@ -289,6 +365,13 @@ int main(int argc, char** argv) {
             mode = Mode::Monitor;
             if (!ParseUInt32(argv[++i], monitorSeconds) || monitorSeconds == 0) {
                 std::cerr << "Invalid --monitor seconds.\n";
+                return 1;
+            }
+        } else if (arg == "--benchmark-overhead") {
+            mode = Mode::BenchmarkOverhead;
+        } else if (arg == "--duration" && i + 1 < argc) {
+            if (!ParseUInt32(argv[++i], durationSeconds) || durationSeconds == 0) {
+                std::cerr << "Invalid --duration seconds.\n";
                 return 1;
             }
         } else if (arg == "--interval-ms" && i + 1 < argc) {
@@ -346,6 +429,8 @@ int main(int argc, char** argv) {
                 profiles.ActiveProfile(), adapterIndex, iterations, sizeKb, buffers, dbPath);
         case Mode::History:
             return PrintHistory(dbPath.empty() ? "unifierRam.db" : dbPath);
+        case Mode::BenchmarkOverhead:
+            return RunOverheadCheck(profiles.ActiveProfile(), durationSeconds, intervalMs);
         case Mode::Inventory:
         default:
             return RunInventory(profiles.ActiveProfile());
