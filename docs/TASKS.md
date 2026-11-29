@@ -30,6 +30,11 @@
 - [x] Unprivileged service host daemon (`apps/service/service_host.*`, `apps/service/main.cpp` -> `unifierRam_service_host.exe`)
 - [x] IPC security, protocol fuzz/validation, 2000-cycle soak test, and live idle CPU/RAM overhead measurement (`tests/test_ipc_and_soak.cpp`, `unifierRam_cli.exe --benchmark-overhead`)
 
-## Upcoming Milestones
-- [ ] Milestone 7: WinUI 3 desktop dashboard (`apps/desktop/`, requires .NET 8 SDK + Windows App SDK)
-- [ ] Milestone 11: WPR/GPUView benchmark reports, signed installer, and release packaging
+## Milestone 11: Native Packaging, Shared SDK & Benchmarking Docs
+- [x] Export `unifierRam_sdk.dll` C ABI for opt-in apps and future WinUI 3 P/Invoke (`sdk/`, `CMakeLists.txt`)
+- [x] Add service client commands (`--service-ping`, `--service-snapshot`, `--service-set-profile`) to `unifierRam_cli.exe`
+- [x] Add `cmake --install` layout & `CPack` ZIP release package configuration (`CMakeLists.txt`)
+- [x] Document reproducible benchmarking & packaging workflows (`docs/BENCHMARKING.md`, `docs/PACKAGING.md`)
+
+## Remaining Milestone (Tooling Prerequisite)
+- [ ] Milestone 7: WinUI 3 desktop dashboard (`apps/desktop/`, requires installing .NET 8 SDK + Windows App SDK)

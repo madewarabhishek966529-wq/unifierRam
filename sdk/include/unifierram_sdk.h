@@ -7,6 +7,18 @@
 extern "C" {
 #endif
 
+#if defined(_WIN32)
+#if defined(UNIFIERRAM_SDK_SHARED_EXPORTS)
+#define UNIFIERRAM_API __declspec(dllexport)
+#elif defined(UNIFIERRAM_SDK_USE_SHARED)
+#define UNIFIERRAM_API __declspec(dllimport)
+#else
+#define UNIFIERRAM_API
+#endif
+#else
+#define UNIFIERRAM_API
+#endif
+
 #define UNIFIERRAM_SDK_API_VERSION 1u
 
 typedef struct UnifierRamContext UnifierRamContext;
@@ -67,36 +79,36 @@ typedef struct UnifierRamAdvisory {
     char reason[256];
 } UnifierRamAdvisory;
 
-UnifierRamStatus unifierram_create(
+UNIFIERRAM_API UnifierRamStatus unifierram_create(
     uint32_t api_version,
     const char* profile_name,
     UnifierRamContext** out_ctx);
 
-void unifierram_destroy(UnifierRamContext* ctx);
+UNIFIERRAM_API void unifierram_destroy(UnifierRamContext* ctx);
 
-UnifierRamStatus unifierram_get_adapter_count(
+UNIFIERRAM_API UnifierRamStatus unifierram_get_adapter_count(
     UnifierRamContext* ctx,
     uint32_t* out_count);
 
-UnifierRamStatus unifierram_get_adapter_info(
+UNIFIERRAM_API UnifierRamStatus unifierram_get_adapter_info(
     UnifierRamContext* ctx,
     uint32_t adapter_index,
     UnifierRamAdapterInfo* out_info);
 
-UnifierRamStatus unifierram_evaluate_advisory(
+UNIFIERRAM_API UnifierRamStatus unifierram_evaluate_advisory(
     UnifierRamContext* ctx,
     uint32_t adapter_index,
     UnifierRamAdvisory* out_advisory);
 
-UnifierRamStatus unifierram_begin_owned_allocation(
+UNIFIERRAM_API UnifierRamStatus unifierram_begin_owned_allocation(
     UnifierRamContext* ctx,
     uint64_t bytes);
 
-UnifierRamStatus unifierram_end_owned_allocation(
+UNIFIERRAM_API UnifierRamStatus unifierram_end_owned_allocation(
     UnifierRamContext* ctx,
     uint64_t bytes);
 
-UnifierRamStatus unifierram_get_active_managed_bytes(
+UNIFIERRAM_API UnifierRamStatus unifierram_get_active_managed_bytes(
     UnifierRamContext* ctx,
     uint64_t* out_bytes);
 

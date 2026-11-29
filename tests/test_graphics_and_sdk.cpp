@@ -1,10 +1,14 @@
 #include "tests/test_framework.hpp"
 
+#include <windows.h>
+
 #include "core/graphics/d3d12_experiment.hpp"
 #include "core/hardware/adapter_discovery.hpp"
 #include "core/safety/safety_controller.hpp"
 #include "sdk/include/unifierram_sdk.h"
 #include "sdk/include/unifierram_sdk.hpp"
+
+#include <filesystem>
 
 namespace {
 
@@ -114,4 +118,41 @@ TEST(SdkIntegrationTest, ValidatesAbiVersionEnumeratesAdaptersAndEvaluatesAdviso
         ASSERT_EQ(client.EndOwnedAllocation(1024ULL * 1024), UNIFIERRAM_STATUS_OK);
         EXPECT_EQ(client.ActiveManagedBytes(), 0u);
     }
+}
+
+TEST(SharedSdkDllTest, LoadsUnifierRamSdkDllAndExportsCAbi) {
+    wchar_t exePath[MAX_PATH]{};
+    const DWORD pathLen = GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    ASSERT_GT(pathLen, 0u);
+
+    const auto dllPath =
+        std::filesystem::path(exePath).parent_path() / L"unifierRam_sdk.dll";
+    ASSERT_TRUE(std::filesystem::exists(dllPath));
+
+    HMODULE dll = LoadLibraryW(dllPath.c_str());
+    ASSERT_NE(dll, nullptr);
+
+    using CreateFn = UnifierRamStatus (*)(uint32_t, const char*, UnifierRamContext**);
+    using CountFn = UnifierRamStatus (*)(UnifierRamContext*, uint32_t*);
+    using DestroyFn = void (*)(UnifierRamContext*);
+
+    const auto createFn = reinterpret_cast<CreateFn>(GetProcAddress(dll, "unifierram_create"));
+    const auto countFn =
+        reinterpret_cast<CountFn>(GetProcAddress(dll, "unifierram_get_adapter_count"));
+    const auto destroyFn = reinterpret_cast<DestroyFn>(GetProcAddress(dll, "unifierram_destroy"));
+
+    ASSERT_NE(createFn, nullptr);
+    ASSERT_NE(countFn, nullptr);
+    ASSERT_NE(destroyFn, nullptr);
+
+    UnifierRamContext* ctx = nullptr;
+    ASSERT_EQ(createFn(UNIFIERRAM_SDK_API_VERSION, "Balanced", &ctx), UNIFIERRAM_STATUS_OK);
+    ASSERT_NE(ctx, nullptr);
+
+    uint32_t adapterCount = 0;
+    ASSERT_EQ(countFn(ctx, &adapterCount), UNIFIERRAM_STATUS_OK);
+    EXPECT_GE(adapterCount, 1u);
+
+    destroyFn(ctx);
+    FreeLibrary(dll);
 }

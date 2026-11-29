@@ -1,6 +1,8 @@
 #include <windows.h>
 #include <psapi.h>
 
+#include "apps/service/ipc_protocol.hpp"
+#include "apps/service/named_pipe_ipc.hpp"
 #include "core/graphics/d3d12_experiment.hpp"
 #include "core/hardware/adapter_discovery.hpp"
 #include "core/memory/policy_engine.hpp"
@@ -36,7 +38,10 @@ void PrintUsage() {
         << "  unifierRam_cli.exe --experiment [--adapter <idx>] [--iterations <n>] [--size-kb <kb>]\n"
         << "                     [--buffers <n>] [--profile <name>] [--db <path>]\n"
         << "  unifierRam_cli.exe --history [--db <path>]\n"
-        << "  unifierRam_cli.exe --benchmark-overhead [--duration <sec>] [--interval-ms <ms>]\n";
+        << "  unifierRam_cli.exe --benchmark-overhead [--duration <sec>] [--interval-ms <ms>]\n"
+        << "  unifierRam_cli.exe --service-ping [--pipe <\\\\.\\pipe\\name>]\n"
+        << "  unifierRam_cli.exe --service-snapshot [--pipe <\\\\.\\pipe\\name>]\n"
+        << "  unifierRam_cli.exe --service-set-profile <name> [--pipe <\\\\.\\pipe\\name>]\n";
 }
 
 bool ParseUInt32(const char* text, std::uint32_t& outValue) {
@@ -336,14 +341,54 @@ int RunOverheadCheck(
     return 0;
 }
 
+std::wstring AsciiToWide(std::string_view input) {
+    std::wstring out;
+    out.reserve(input.size());
+    for (unsigned char ch : input) {
+        out.push_back(static_cast<wchar_t>(ch));
+    }
+    return out;
+}
+
+int RunServiceCommand(
+    const std::wstring& pipeName,
+    service::IpcCommand command,
+    const std::string& payload) {
+    service::NamedPipeIpcClient client(pipeName);
+    service::IpcResponseFrame resp{};
+    std::string err;
+    if (!client.SendRequest(command, payload, resp, err)) {
+        std::cerr << "[ERROR] IPC request failed: " << err << "\n";
+        return 1;
+    }
+    if (resp.status != service::IpcStatus::Ok) {
+        std::cerr << "[ERROR] Service rejected command (status "
+                  << static_cast<int>(resp.status) << "): " << resp.payload << "\n";
+        return 1;
+    }
+    std::cout << resp.payload << "\n";
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
     SetConsoleOutputCP(CP_UTF8);
 
-    enum class Mode { Inventory, Monitor, Experiment, History, BenchmarkOverhead };
+    enum class Mode {
+        Inventory,
+        Monitor,
+        Experiment,
+        History,
+        BenchmarkOverhead,
+        ServicePing,
+        ServiceSnapshot,
+        ServiceSetProfile
+    };
     Mode mode = Mode::Inventory;
     std::string profileName = "Balanced";
+    std::string targetServiceProfile;
+    std::wstring pipeName = L"\\\\.\\pipe\\unifierRam_telemetry_v1";
     std::uint32_t monitorSeconds = 5;
     std::uint32_t durationSeconds = 4;
     std::uint32_t intervalMs = 1000;
@@ -369,6 +414,15 @@ int main(int argc, char** argv) {
             }
         } else if (arg == "--benchmark-overhead") {
             mode = Mode::BenchmarkOverhead;
+        } else if (arg == "--service-ping") {
+            mode = Mode::ServicePing;
+        } else if (arg == "--service-snapshot") {
+            mode = Mode::ServiceSnapshot;
+        } else if (arg == "--service-set-profile" && i + 1 < argc) {
+            mode = Mode::ServiceSetProfile;
+            targetServiceProfile = argv[++i];
+        } else if (arg == "--pipe" && i + 1 < argc) {
+            pipeName = AsciiToWide(argv[++i]);
         } else if (arg == "--duration" && i + 1 < argc) {
             if (!ParseUInt32(argv[++i], durationSeconds) || durationSeconds == 0) {
                 std::cerr << "Invalid --duration seconds.\n";
@@ -431,6 +485,12 @@ int main(int argc, char** argv) {
             return PrintHistory(dbPath.empty() ? "unifierRam.db" : dbPath);
         case Mode::BenchmarkOverhead:
             return RunOverheadCheck(profiles.ActiveProfile(), durationSeconds, intervalMs);
+        case Mode::ServicePing:
+            return RunServiceCommand(pipeName, service::IpcCommand::Ping, "");
+        case Mode::ServiceSnapshot:
+            return RunServiceCommand(pipeName, service::IpcCommand::GetSnapshot, "");
+        case Mode::ServiceSetProfile:
+            return RunServiceCommand(pipeName, service::IpcCommand::SetProfile, targetServiceProfile);
         case Mode::Inventory:
         default:
             return RunInventory(profiles.ActiveProfile());

@@ -78,10 +78,11 @@ target_link_libraries(unifierRam_core PUBLIC
     winsqlite3
 )
 
-# Milestone 9: opt-in integration SDK library
+# Milestone 9: opt-in integration SDK libraries (static + shared DLL for C# P/Invoke)
 add_library(unifierRam_sdk STATIC
     sdk/src/unifierram_sdk.cpp
 )
+set_target_properties(unifierRam_sdk PROPERTIES OUTPUT_NAME "unifierRam_sdk_static")
 unifierram_apply_compiler_defaults(unifierRam_sdk)
 target_include_directories(unifierRam_sdk PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include
@@ -90,12 +91,18 @@ target_link_libraries(unifierRam_sdk PRIVATE
     unifierRam_core
 )
 
-# Native CLI runner exercising telemetry, policies, D3D12 experiments, and SQLite history
-add_executable(unifierRam_cli
-    apps/cli/main.cpp
+add_library(unifierRam_sdk_shared SHARED
+    sdk/src/unifierram_sdk.cpp
 )
-unifierram_apply_compiler_defaults(unifierRam_cli)
-target_link_libraries(unifierRam_cli PRIVATE
+set_target_properties(unifierRam_sdk_shared PROPERTIES OUTPUT_NAME "unifierRam_sdk")
+unifierram_apply_compiler_defaults(unifierRam_sdk_shared)
+target_compile_definitions(unifierRam_sdk_shared PRIVATE
+    UNIFIERRAM_SDK_SHARED_EXPORTS=1
+)
+target_include_directories(unifierRam_sdk_shared PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include
+)
+target_link_libraries(unifierRam_sdk_shared PRIVATE
     unifierRam_core
 )
 
@@ -116,6 +123,16 @@ add_executable(unifierRam_service_host
 )
 unifierram_apply_compiler_defaults(unifierRam_service_host)
 target_link_libraries(unifierRam_service_host PRIVATE
+    unifierRam_service_core
+)
+
+# Native CLI runner exercising telemetry, policies, D3D12 experiments, SQLite, and IPC client
+add_executable(unifierRam_cli
+    apps/cli/main.cpp
+)
+unifierram_apply_compiler_defaults(unifierRam_cli)
+target_link_libraries(unifierRam_cli PRIVATE
+    unifierRam_core
     unifierRam_service_core
 )
 
@@ -152,6 +169,7 @@ if(UNIFIERRAM_BUILD_TESTS)
         unifierRam_sdk
         unifierRam_service_core
     )
+    add_dependencies(unifierRam_tests unifierRam_sdk_shared)
 
     if(UNIFIERRAM_GTEST_TARGET)
         target_compile_definitions(unifierRam_tests PRIVATE UNIFIERRAM_HAS_GTEST=1)
@@ -160,3 +178,41 @@ if(UNIFIERRAM_BUILD_TESTS)
 
     add_test(NAME unifierRam_tests COMMAND unifierRam_tests)
 endif()
+
+# Milestone 11: staging install rules and CPack ZIP release packaging
+include(GNUInstallDirs)
+
+install(TARGETS
+    unifierRam_probe
+    unifierRam_cli
+    unifierRam_service_host
+    unifierRam_sdk_shared
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+)
+
+install(FILES
+    sdk/include/unifierram_sdk.h
+    sdk/include/unifierram_sdk.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+)
+
+install(FILES
+    README.md
+    docs/ARCHITECTURE.md
+    docs/MEMORY_MODEL.md
+    docs/SECURITY.md
+    docs/ROADMAP.md
+    docs/TASKS.md
+    docs/BENCHMARKING.md
+    docs/PACKAGING.md
+    DESTINATION ${CMAKE_INSTALL_DOCDIR}
+)
+
+set(CPACK_PACKAGE_NAME "unifierRam")
+set(CPACK_PACKAGE_VENDOR "unifierRam")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}")
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_GENERATOR "ZIP")
+set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY ON)
+include(CPack)
