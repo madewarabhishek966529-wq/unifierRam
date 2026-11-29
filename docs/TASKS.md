@@ -15,9 +15,15 @@
 - [x] Safety limits, interval validation, and RAII helpers (`core/safety/`)
 - [x] Deterministic unit tests & local hardware smoke tests (`tests/`)
 
+## Milestone 6, 8 & 9: D3D12 Experiments, Profiles/Benchmark Lab & Integration SDK
+- [x] Safety controller with allocation ceilings, timeouts, and rollback (`core/safety/safety_controller.*`)
+- [x] D3D12 committed baseline vs placed-heap reuse experiments (`core/graphics/d3d12_experiment.*`)
+- [x] Workload profiles (`Balanced`, `Gaming`, `Productivity`, `AI`) & statistical `BenchmarkLab` (`core/optimization/`)
+- [x] Bounded SQLite settings & benchmark history store using `winsqlite3` (`core/optimization/telemetry_store.*`)
+- [x] Opt-in C ABI & C++20 integration SDK (`sdk/`)
+- [x] Native CLI (`apps/cli/main.cpp` -> `unifierRam_cli.exe`)
+- [x] Safety, optimization, SQLite, D3D12 experiment, and SDK tests (`tests/`)
+
 ## Upcoming Milestones
-- [ ] Milestone 6: D3D12 resource experiment harness (`core/graphics/`)
-- [ ] Milestone 7: WinUI 3 desktop dashboard (`apps/desktop/`)
-- [ ] Milestone 8: Workload profiles & SQLite benchmark history (`core/optimization/`)
-- [ ] Milestone 9: Opt-in application integration SDK (`sdk/`)
-- [ ] Milestone 10–11: Service host (if justified), soak tests, WPR/GPUView validation, packaging
+- [ ] Milestone 7: WinUI 3 desktop dashboard (`apps/desktop/`, requires .NET 8 SDK + Windows App SDK)
+- [ ] Milestone 10–11: Service host (if justified), soak tests, WPR/GPUView validation, installer packaging

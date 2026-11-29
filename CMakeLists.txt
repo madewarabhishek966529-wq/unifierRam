@@ -54,14 +54,19 @@ target_link_libraries(unifierRam_probe PRIVATE
     dxgi
 )
 
-# Milestones 2-5: native core library
+# Milestones 2-6 & 8: native core library
 add_library(unifierRam_core STATIC
     core/safety/safety_limits.cpp
+    core/safety/safety_controller.cpp
     core/hardware/adapter_discovery.cpp
     core/monitoring/telemetry_pipeline.cpp
     core/monitoring/telemetry_collector.cpp
     core/memory/pressure_detector.cpp
     core/memory/policy_engine.cpp
+    core/optimization/profiles.cpp
+    core/optimization/benchmark_lab.cpp
+    core/optimization/telemetry_store.cpp
+    core/graphics/d3d12_experiment.cpp
 )
 unifierram_apply_compiler_defaults(unifierRam_core)
 target_include_directories(unifierRam_core PUBLIC
@@ -70,6 +75,28 @@ target_include_directories(unifierRam_core PUBLIC
 target_link_libraries(unifierRam_core PUBLIC
     dxgi
     d3d12
+    winsqlite3
+)
+
+# Milestone 9: opt-in integration SDK library
+add_library(unifierRam_sdk STATIC
+    sdk/src/unifierram_sdk.cpp
+)
+unifierram_apply_compiler_defaults(unifierRam_sdk)
+target_include_directories(unifierRam_sdk PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/sdk/include
+)
+target_link_libraries(unifierRam_sdk PRIVATE
+    unifierRam_core
+)
+
+# Native CLI runner exercising telemetry, policies, D3D12 experiments, and SQLite history
+add_executable(unifierRam_cli
+    apps/cli/main.cpp
+)
+unifierram_apply_compiler_defaults(unifierRam_cli)
+target_link_libraries(unifierRam_cli PRIVATE
+    unifierRam_core
 )
 
 if(UNIFIERRAM_BUILD_TESTS)
@@ -95,10 +122,13 @@ if(UNIFIERRAM_BUILD_TESTS)
     add_executable(unifierRam_tests
         tests/test_hardware_and_telemetry.cpp
         tests/test_pressure_and_policy.cpp
+        tests/test_safety_and_optimization.cpp
+        tests/test_graphics_and_sdk.cpp
     )
     unifierram_apply_compiler_defaults(unifierRam_tests)
     target_link_libraries(unifierRam_tests PRIVATE
         unifierRam_core
+        unifierRam_sdk
     )
 
     if(UNIFIERRAM_GTEST_TARGET)

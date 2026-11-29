@@ -144,6 +144,10 @@ inline int RunAllTests() {
 
 #define ASSERT_EQ(lhs, rhs) UNIFIERRAM_CHECK_CMP((lhs), (rhs), ==, true)
 #define ASSERT_NE(lhs, rhs) UNIFIERRAM_CHECK_CMP((lhs), (rhs), !=, true)
+#define ASSERT_LT(lhs, rhs) UNIFIERRAM_CHECK_CMP((lhs), (rhs), <, true)
+#define ASSERT_LE(lhs, rhs) UNIFIERRAM_CHECK_CMP((lhs), (rhs), <=, true)
+#define ASSERT_GT(lhs, rhs) UNIFIERRAM_CHECK_CMP((lhs), (rhs), >, true)
+#define ASSERT_GE(lhs, rhs) UNIFIERRAM_CHECK_CMP((lhs), (rhs), >=, true)
 
 #define EXPECT_NEAR(lhs, rhs, absErr)                                                         \
     do {                                                                                      \
