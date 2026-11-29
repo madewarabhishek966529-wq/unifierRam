@@ -10,8 +10,8 @@
 ## Milestone 2–5: Native Core Foundation & Deterministic Tests
 - [x] Structured telemetry data structures (`core/monitoring/telemetry_types.hpp`)
 - [x] D3D12 architecture detection (`core/hardware/adapter_discovery.*`)
-- [x] Bounded telemetry ring buffer & background collector (`core/monitoring/`)
-- [x] Pressure detector with hysteresis/dwell rules & advisory policy engine (`core/memory/`)
+- [x] Bounded telemetry ring buffer, DXGI budget-change notifications, & background collector (`core/monitoring/`)
+- [x] Pressure detector (RAM + commit pressure, hysteresis/dwell) & advisory policy engine (`core/memory/`)
 - [x] Safety limits, interval validation, and RAII helpers (`core/safety/`)
 - [x] Deterministic unit tests & local hardware smoke tests (`tests/`)
 
@@ -30,11 +30,12 @@
 - [x] Unprivileged service host daemon (`apps/service/service_host.*`, `apps/service/main.cpp` -> `unifierRam_service_host.exe`)
 - [x] IPC security, protocol fuzz/validation, 2000-cycle soak test, and live idle CPU/RAM overhead measurement (`tests/test_ipc_and_soak.cpp`, `unifierRam_cli.exe --benchmark-overhead`)
 
+## Milestone 7: WinUI 3 Desktop Dashboard
+- [x] Implement unprivileged WinUI 3 XAML/C# dashboard source (`apps/desktop/`: P/Invoke `NativeSdkInterop`, `ServicePipeClient`, `DashboardViewModel`, `MainWindow.xaml`, `Package.appxmanifest`)
+- [ ] Build & launch verification of `apps/desktop/UnifierRam.Desktop.csproj` (pending `.NET 8 SDK` + `Windows App SDK` installation)
+
 ## Milestone 11: Native Packaging, Shared SDK & Benchmarking Docs
 - [x] Export `unifierRam_sdk.dll` C ABI for opt-in apps and future WinUI 3 P/Invoke (`sdk/`, `CMakeLists.txt`)
 - [x] Add service client commands (`--service-ping`, `--service-snapshot`, `--service-set-profile`) to `unifierRam_cli.exe`
-- [x] Add `cmake --install` layout & `CPack` ZIP release package configuration (`CMakeLists.txt`)
+- [x] Add `cmake --install` layout, `CPack` ZIP release package configuration, & automation scripts (`CMakeLists.txt`, `scripts/`)
 - [x] Document reproducible benchmarking & packaging workflows (`docs/BENCHMARKING.md`, `docs/PACKAGING.md`)
-
-## Remaining Milestone (Tooling Prerequisite)
-- [ ] Milestone 7: WinUI 3 desktop dashboard (`apps/desktop/`, requires installing .NET 8 SDK + Windows App SDK)

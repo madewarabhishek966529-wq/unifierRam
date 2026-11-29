@@ -69,6 +69,15 @@ bool PressureDetector::IsSystemRamCriticallyLow(
     return ratio.has_value() && *ratio <= thresholds_.criticalLowSystemRamAvailableRatio;
 }
 
+bool PressureDetector::IsSystemCommitCriticallyLow(
+    const hardware::SystemMemorySnapshot& systemMemory) const noexcept {
+    if (!systemMemory.valid) {
+        return false;
+    }
+    const auto commitRatio = systemMemory.AvailableCommitRatio();
+    return commitRatio.has_value() && *commitRatio <= thresholds_.criticalLowCommitAvailableRatio;
+}
+
 PressureDetector::AdapterState& PressureDetector::GetOrCreateState(
     const hardware::AdapterMemorySample& adapter) {
     const AdapterStateKey key{
@@ -98,6 +107,7 @@ AdapterPressureEvaluation PressureDetector::EvaluateAdapter(
     result.description = adapter.description;
     result.localUsageRatio = adapter.localSegment.UsageRatio();
     result.systemRamCriticallyLow = IsSystemRamCriticallyLow(systemMemory);
+    result.systemCommitCriticallyLow = IsSystemCommitCriticallyLow(systemMemory);
 
     AdapterState& state = GetOrCreateState(adapter);
 

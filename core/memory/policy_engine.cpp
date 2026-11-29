@@ -23,20 +23,25 @@ PolicyRecommendation PolicyEngine::Recommend(
 
     const auto archTopology = adapter.d3d12Architecture.Classify();
 
-    if (pressure.systemRamCriticallyLow) {
+    if (pressure.systemRamCriticallyLow || pressure.systemCommitCriticallyLow) {
+        const std::string hostConstraint =
+            pressure.systemRamCriticallyLow
+                ? "system available RAM is critically low"
+                : "system commit headroom is critically low";
         rec.allowSharedMemoryIncrease = false;
         if (pressure.level == PressureLevel::Critical) {
             rec.primaryAction = RecommendationAction::ReleaseUnusedResources;
-            rec.reason = pressure.reason +
-                         "; system available RAM is critically low so shared-memory growth is disabled; release unused owned resources";
+            rec.reason = pressure.reason + "; " + hostConstraint +
+                         " so shared-memory growth is disabled; release unused owned resources";
         } else if (pressure.level == PressureLevel::Warning) {
             rec.primaryAction = RecommendationAction::ReuseOwnedResources;
-            rec.reason = pressure.reason +
-                         "; system available RAM is critically low so shared-memory growth is disabled; prefer reusing owned resources";
+            rec.reason = pressure.reason + "; " + hostConstraint +
+                         " so shared-memory growth is disabled; prefer reusing owned resources";
         } else {
             rec.primaryAction = RecommendationAction::AvoidSharedMemoryGrowth;
             rec.reason =
-                "System available RAM is critically low; prohibit increasing shared-memory allocations";
+                "Host memory constrained (" + hostConstraint +
+                "); prohibit increasing shared-memory allocations";
         }
         return rec;
     }

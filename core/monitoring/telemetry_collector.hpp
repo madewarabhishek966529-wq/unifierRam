@@ -37,6 +37,7 @@ public:
 
     void Start();
     void Stop();
+    void RequestImmediateSample() noexcept;
 
     [[nodiscard]] bool IsRunning() const noexcept;
     [[nodiscard]] std::chrono::milliseconds Interval() const noexcept;
@@ -57,6 +58,7 @@ private:
     std::condition_variable_any stopCv_;
     std::jthread worker_;
     std::atomic<bool> running_{false};
+    std::atomic<std::uint64_t> wakeGeneration_{0};
 };
 
 }  // namespace unifierram::monitoring

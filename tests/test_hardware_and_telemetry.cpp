@@ -1,6 +1,7 @@
 #include "tests/test_framework.hpp"
 
 #include "core/hardware/adapter_discovery.hpp"
+#include "core/monitoring/budget_watcher.hpp"
 #include "core/monitoring/telemetry_collector.hpp"
 #include "core/monitoring/telemetry_pipeline.hpp"
 #include "core/safety/safety_limits.hpp"
@@ -255,4 +256,43 @@ TEST(LiveWindowsHardwareProbeTest, EnumeratesSystemMemoryAndDxgiD3d12AdaptersSaf
                 static_cast<int>(hardware::ArchitectureTopology::Unknown));
         }
     }
+}
+
+TEST(DxgiBudgetWatcherTest, RegistersAdaptersAndSupportsImmediateCollectorWakeup) {
+    FakeHardwareProbe probe{};
+    probe.systemSnapshot.valid = true;
+    probe.systemSnapshot.totalPhysicalBytes = 16ULL * 1024 * 1024 * 1024;
+    probe.systemSnapshot.availablePhysicalBytes = 8ULL * 1024 * 1024 * 1024;
+
+    monitoring::BoundedTelemetryPipeline pipeline(8);
+    monitoring::TelemetryCollector collector(
+        probe, pipeline, monitoring::CollectorConfig{10000ms, false});
+
+    monitoring::DxgiBudgetWatcher watcher([&collector]() {
+        collector.RequestImmediateSample();
+    });
+
+    std::string err;
+    ASSERT_TRUE(watcher.Start(err));
+    EXPECT_TRUE(watcher.IsRunning());
+    EXPECT_GE(watcher.RegisteredAdapterCount(), 1u);
+
+    collector.Start();
+    const auto initialDeadline = std::chrono::steady_clock::now() + 2s;
+    while (pipeline.Size() < 1 && std::chrono::steady_clock::now() < initialDeadline) {
+        std::this_thread::sleep_for(10ms);
+    }
+    ASSERT_GE(pipeline.Size(), 1u);
+
+    // Collector interval is 10s; RequestImmediateSample must wake it immediately.
+    collector.RequestImmediateSample();
+    const auto deadline = std::chrono::steady_clock::now() + 2s;
+    while (pipeline.Size() < 2 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(10ms);
+    }
+
+    collector.Stop();
+    watcher.Stop();
+    EXPECT_FALSE(watcher.IsRunning());
+    EXPECT_GE(pipeline.Size(), 2u);
 }

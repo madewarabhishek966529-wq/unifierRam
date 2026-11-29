@@ -40,6 +40,7 @@ struct PressureThresholds {
 
     double criticalLowSystemRamAvailableRatio{0.10};
     std::uint64_t criticalLowSystemRamAvailableBytes{1024ULL * 1024ULL * 1024ULL};
+    double criticalLowCommitAvailableRatio{0.10};
 };
 
 struct AdapterPressureEvaluation {
@@ -50,6 +51,7 @@ struct AdapterPressureEvaluation {
     TelemetryValidity validity{TelemetryValidity::InvalidOrUnsupported};
     std::optional<double> localUsageRatio;
     bool systemRamCriticallyLow{false};
+    bool systemCommitCriticallyLow{false};
     std::string reason;
 };
 
@@ -94,6 +96,8 @@ private:
 
     [[nodiscard]] AdapterState& GetOrCreateState(const hardware::AdapterMemorySample& adapter);
     [[nodiscard]] bool IsSystemRamCriticallyLow(
+        const hardware::SystemMemorySnapshot& systemMemory) const noexcept;
+    [[nodiscard]] bool IsSystemCommitCriticallyLow(
         const hardware::SystemMemorySnapshot& systemMemory) const noexcept;
 
     PressureThresholds thresholds_;

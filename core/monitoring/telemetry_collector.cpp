@@ -46,6 +46,11 @@ void TelemetryCollector::Stop() {
     running_.store(false, std::memory_order_release);
 }
 
+void TelemetryCollector::RequestImmediateSample() noexcept {
+    wakeGeneration_.fetch_add(1, std::memory_order_acq_rel);
+    stopCv_.notify_all();
+}
+
 bool TelemetryCollector::IsRunning() const noexcept {
     return running_.load(std::memory_order_acquire);
 }
@@ -80,6 +85,7 @@ TelemetrySnapshot TelemetryCollector::CollectOnce() {
 
 void TelemetryCollector::RunLoop(std::stop_token stopToken) {
     while (!stopToken.stop_requested()) {
+        const std::uint64_t seenGeneration = wakeGeneration_.load(std::memory_order_acquire);
         (void)CollectOnce();
 
         std::unique_lock lock(lifecycleMutex_);
@@ -87,7 +93,10 @@ void TelemetryCollector::RunLoop(std::stop_token stopToken) {
             lock,
             stopToken,
             config_.interval,
-            [&stopToken] { return stopToken.stop_requested(); });
+            [this, seenGeneration, &stopToken] {
+                return stopToken.stop_requested() ||
+                       wakeGeneration_.load(std::memory_order_acquire) != seenGeneration;
+            });
     }
     running_.store(false, std::memory_order_release);
 }

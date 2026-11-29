@@ -232,6 +232,31 @@ TEST(PolicyEngineTest, UsesSafeNoOpOnInvalidTelemetryAndPrioritizesReuseOnWarnin
     EXPECT_FALSE(critRec.allowSharedMemoryIncrease);
 }
 
+TEST(PolicyEngineTest, DisallowsSharedMemoryGrowthWhenCommitHeadroomCriticallyLow) {
+    memory::PressureDetector detector{};
+    memory::PolicyEngine policy{};
+    const auto t0 = std::chrono::steady_clock::time_point{600s};
+
+    // Physical RAM healthy, but commit available < 10% (1 GiB / 20 GiB).
+    auto constrainedCommit = MakeSystemRam(16, 8192);
+    constrainedCommit.totalPageFileBytes = 20ULL * 1024 * 1024 * 1024;
+    constrainedCommit.availablePageFileBytes = 1024ULL * 1024 * 1024;
+
+    const hardware::AdapterLuid dgpuLuid{0x7001, 0};
+    const auto dgpuWarning = MakeAdapterSample(1, dgpuLuid, false, 1000, 850);
+
+    (void)detector.EvaluateAdapter(dgpuWarning, constrainedCommit, t0, t0);
+    const auto eval = detector.EvaluateAdapter(dgpuWarning, constrainedCommit, t0 + 5s, t0 + 5s);
+    EXPECT_FALSE(eval.systemRamCriticallyLow);
+    EXPECT_TRUE(eval.systemCommitCriticallyLow);
+
+    const auto rec = policy.Recommend(dgpuWarning, constrainedCommit, eval);
+    EXPECT_FALSE(rec.allowSharedMemoryIncrease);
+    EXPECT_EQ(
+        static_cast<int>(rec.primaryAction),
+        static_cast<int>(memory::RecommendationAction::ReuseOwnedResources));
+}
+
 #if !defined(UNIFIERRAM_HAS_GTEST)
 UNIFIERRAM_DEFINE_TEST_MAIN()
 #endif

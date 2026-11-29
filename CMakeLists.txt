@@ -61,6 +61,7 @@ add_library(unifierRam_core STATIC
     core/hardware/adapter_discovery.cpp
     core/monitoring/telemetry_pipeline.cpp
     core/monitoring/telemetry_collector.cpp
+    core/monitoring/budget_watcher.cpp
     core/memory/pressure_detector.cpp
     core/memory/policy_engine.cpp
     core/optimization/profiles.cpp

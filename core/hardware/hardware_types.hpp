@@ -116,6 +116,14 @@ struct SystemMemorySnapshot {
         return static_cast<double>(availablePhysicalBytes) /
                static_cast<double>(totalPhysicalBytes);
     }
+
+    [[nodiscard]] std::optional<double> AvailableCommitRatio() const noexcept {
+        if (!valid || totalPageFileBytes == 0) {
+            return std::nullopt;
+        }
+        return static_cast<double>(availablePageFileBytes) /
+               static_cast<double>(totalPageFileBytes);
+    }
 };
 
 [[nodiscard]] inline const char* ToString(AdapterKind kind) noexcept {
