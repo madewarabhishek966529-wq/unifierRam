@@ -30,8 +30,9 @@
 - [x] Unprivileged service host daemon (`apps/service/service_host.*`, `apps/service/main.cpp` -> `unifierRam_service_host.exe`)
 - [x] IPC security, protocol fuzz/validation, 2000-cycle soak test, and live idle CPU/RAM overhead measurement (`tests/test_ipc_and_soak.cpp`, `unifierRam_cli.exe --benchmark-overhead`)
 
-## Milestone 7: WinUI 3 Desktop Dashboard
-- [x] Implement unprivileged WinUI 3 XAML/C# dashboard source (`apps/desktop/`: P/Invoke `NativeSdkInterop`, `ServicePipeClient`, `DashboardViewModel`, `MainWindow.xaml`, `Package.appxmanifest`)
+## Milestone 7: Desktop Dashboards (`unifierRam_ui.exe` + WinUI 3)
+- [x] Build & verify native Windows 11 Direct2D + DirectWrite dashboard (`apps/ui/` -> `unifierRam_ui.exe`) displaying live telemetry, D3D12 architecture, Benchmark Lab, SQLite history, pressure policy, safety ceilings, and Service IPC status
+- [x] Implement WinUI 3 XAML/C# dashboard source (`apps/desktop/`: P/Invoke `NativeSdkInterop`, `ServicePipeClient`, `DashboardViewModel`, `MainWindow.xaml`, `Package.appxmanifest`)
 - [ ] Build & launch verification of `apps/desktop/UnifierRam.Desktop.csproj` (pending `.NET 8 SDK` + `Windows App SDK` installation)
 
 ## Milestone 11: Native Packaging, Shared SDK & Benchmarking Docs

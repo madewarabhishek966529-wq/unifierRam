@@ -18,6 +18,7 @@ cpack --config build\CPackConfig.cmake -B out\packages
 ```
 
 The staged prefix and ZIP archive include:
+- `bin\unifierRam_ui.exe` — Native Windows 11 Direct2D desktop dashboard (`Overview`, `D3D12 Benchmark Lab`, `Policy, Safety & IPC`)
 - `bin\unifierRam_probe.exe` — Milestone 1 standalone hardware/memory inventory probe
 - `bin\unifierRam_cli.exe` — Telemetry, advisory policy, D3D12 experiment, and IPC client CLI
 - `bin\unifierRam_service_host.exe` — Unprivileged ACL-hardened named-pipe telemetry host

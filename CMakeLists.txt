@@ -137,6 +137,22 @@ target_link_libraries(unifierRam_cli PRIVATE
     unifierRam_service_core
 )
 
+# Native Windows 11 Direct2D + DirectWrite desktop software UI
+add_executable(unifierRam_ui WIN32
+    apps/ui/main.cpp
+    apps/ui/ui_state.cpp
+    apps/ui/d2d_dashboard.cpp
+)
+unifierram_apply_compiler_defaults(unifierRam_ui)
+target_link_libraries(unifierRam_ui PRIVATE
+    unifierRam_core
+    unifierRam_service_core
+    d2d1
+    dwrite
+    dwmapi
+    shell32
+)
+
 if(UNIFIERRAM_BUILD_TESTS)
     enable_testing()
 
@@ -163,6 +179,8 @@ if(UNIFIERRAM_BUILD_TESTS)
         tests/test_safety_and_optimization.cpp
         tests/test_graphics_and_sdk.cpp
         tests/test_ipc_and_soak.cpp
+        tests/test_ui_controller.cpp
+        apps/ui/ui_state.cpp
     )
     unifierram_apply_compiler_defaults(unifierRam_tests)
     target_link_libraries(unifierRam_tests PRIVATE
@@ -187,6 +205,7 @@ install(TARGETS
     unifierRam_probe
     unifierRam_cli
     unifierRam_service_host
+    unifierRam_ui
     unifierRam_sdk_shared
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
