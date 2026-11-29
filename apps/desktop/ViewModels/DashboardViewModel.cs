@@ -16,7 +16,10 @@ public sealed class DashboardViewModel : INotifyPropertyChanged, IDisposable
     private SafeUnifierRamContextHandle? _nativeCtx;
     private string _activeProfile = "Balanced";
     private string _dataSourceLabel = "Initializing...";
+    private string _combinedMemoryHeadline = "Waiting for unified memory telemetry...";
     private string _systemRamSummary = "Waiting for telemetry...";
+    private string _vramSummary = "Waiting for GPU VRAM...";
+    private string _sharedPoolSummary = "Waiting for WDDM shared pool...";
     private string _statusMessage = "Read-only monitoring ready.";
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -35,10 +38,28 @@ public sealed class DashboardViewModel : INotifyPropertyChanged, IDisposable
         private set => SetField(ref _dataSourceLabel, value);
     }
 
+    public string CombinedMemoryHeadline
+    {
+        get => _combinedMemoryHeadline;
+        private set => SetField(ref _combinedMemoryHeadline, value);
+    }
+
     public string SystemRamSummary
     {
         get => _systemRamSummary;
         private set => SetField(ref _systemRamSummary, value);
+    }
+
+    public string VramSummary
+    {
+        get => _vramSummary;
+        private set => SetField(ref _vramSummary, value);
+    }
+
+    public string SharedPoolSummary
+    {
+        get => _sharedPoolSummary;
+        private set => SetField(ref _sharedPoolSummary, value);
     }
 
     public string StatusMessage
@@ -54,53 +75,30 @@ public sealed class DashboardViewModel : INotifyPropertyChanged, IDisposable
         _nativeCtx = null;
 
         var (ok, status, _, error) = await _pipeClient.TrySetProfileAsync(profileName, ct);
-        if (!ok || status != 0)
-        {
-            StatusMessage = $"Switched local profile to {profileName} (service unavailable: {error})";
-        }
-        else
-        {
-            StatusMessage = $"Active profile set to {profileName}.";
-        }
+        StatusMessage = (!ok || status != 0)
+            ? $"Switched local profile to {profileName} (service unavailable: {error})"
+            : $"Active profile set to {profileName}.";
 
         await RefreshAsync(ct);
     }
 
     public async Task RefreshAsync(CancellationToken ct)
     {
-        // Prefer the ACL-secured service host when running; fall back gracefully to direct SDK DLL.
+        // Always collect dedicated/shared adapter metadata via Direct Native SDK so Unified RAM+VRAM stays exact.
+        RefreshViaDirectNativeSdk();
+
         var (pipeOk, snapshot, _) = await _pipeClient.TryGetSnapshotAsync(ct);
         if (pipeOk && snapshot is not null)
         {
             DataSourceLabel = $"Service IPC (Seq #{snapshot.SequenceId})";
             ActiveProfile = snapshot.Profile;
+            ulong inUse = snapshot.TotalPhysicalBytes > snapshot.AvailablePhysicalBytes
+                ? snapshot.TotalPhysicalBytes - snapshot.AvailablePhysicalBytes
+                : 0;
             SystemRamSummary =
-                $"{FormatBytes(snapshot.AvailablePhysicalBytes)} available / " +
-                $"{FormatBytes(snapshot.TotalPhysicalBytes)} total ({snapshot.MemoryLoadPercent}% load)";
-
-            Adapters.Clear();
-            foreach (var adapter in snapshot.Adapters)
-            {
-                string arch = adapter.Uma
-                    ? (adapter.CacheCoherentUma ? "Integrated UMA (Cache-Coherent)" : "Integrated UMA (Non-Coherent)")
-                    : "Discrete / Non-UMA";
-                string budget = adapter.LocalSupported
-                    ? $"{FormatBytes(adapter.LocalUsageBytes)} / {FormatBytes(adapter.LocalBudgetBytes)}"
-                    : "Unsupported";
-                Adapters.Add(new AdapterCardItem
-                {
-                    Title = $"Adapter [{adapter.Index}] {adapter.Description}",
-                    ArchitectureText = arch,
-                    LocalBudgetText = $"Local segment: {budget}",
-                    PressureText = $"Pressure: {adapter.Pressure}",
-                    RecommendationText = $"Advisory: {adapter.Action} (AllowSharedGrowth={adapter.AllowSharedGrowth})"
-                });
-            }
-            StatusMessage = "Live telemetry updated via service host.";
-            return;
+                $"In use: {FormatBytes(inUse)} / {FormatBytes(snapshot.TotalPhysicalBytes)} ({snapshot.MemoryLoadPercent}%) · Avail: {FormatBytes(snapshot.AvailablePhysicalBytes)}";
+            StatusMessage = "Live Task Manager telemetry updated via ACL service host.";
         }
-
-        RefreshViaDirectNativeSdk();
     }
 
     private void RefreshViaDirectNativeSdk()
@@ -130,6 +128,11 @@ public sealed class DashboardViewModel : INotifyPropertyChanged, IDisposable
             DataSourceLabel = "Direct Native SDK (unifierRam_sdk.dll)";
             Adapters.Clear();
 
+            ulong totalSysRam = 0;
+            ulong availSysRam = 0;
+            ulong distinctVram = 0;
+            ulong sharedPool = 0;
+
             for (uint i = 0; i < count; i++)
             {
                 if (NativeSdkInterop.GetAdapterInfo(_nativeCtx, i, out var info) != UnifierRamStatus.Ok ||
@@ -138,12 +141,18 @@ public sealed class DashboardViewModel : INotifyPropertyChanged, IDisposable
                     continue;
                 }
 
-                if (i == 0 && adv.SystemTotalPhysicalBytes > 0)
+                if (i == 0)
                 {
-                    double usedPct = 100.0 * (1.0 - ((double)adv.SystemAvailablePhysicalBytes / adv.SystemTotalPhysicalBytes));
-                    SystemRamSummary =
-                        $"{FormatBytes(adv.SystemAvailablePhysicalBytes)} available / " +
-                        $"{FormatBytes(adv.SystemTotalPhysicalBytes)} total ({usedPct:F0}% load)";
+                    totalSysRam = adv.SystemTotalPhysicalBytes;
+                    availSysRam = adv.SystemAvailablePhysicalBytes;
+                }
+                if (info.IsSoftware == 0)
+                {
+                    distinctVram += info.DedicatedVideoBytes;
+                    if (info.SharedSystemBytes > sharedPool)
+                    {
+                        sharedPool = info.SharedSystemBytes;
+                    }
                 }
 
                 string arch = info.D3d12Supported == 0
@@ -157,14 +166,26 @@ public sealed class DashboardViewModel : INotifyPropertyChanged, IDisposable
 
                 Adapters.Add(new AdapterCardItem
                 {
-                    Title = $"Adapter [{info.AdapterIndex}] {info.Description}",
-                    ArchitectureText = arch,
-                    LocalBudgetText = $"Local segment: {budget}",
+                    Title = $"GPU {info.AdapterIndex} · {info.Description}",
+                    ArchitectureText = $"{arch} · VRAM {FormatBytes(info.DedicatedVideoBytes)} + Shared {FormatBytes(info.SharedSystemBytes)}",
+                    LocalBudgetText = $"Local DXGI segment: {budget}",
                     PressureText = $"Pressure: {adv.PressureLevel}",
                     RecommendationText = $"Advisory: {adv.Action} — {adv.Reason}"
                 });
             }
 
+            ulong inUse = totalSysRam > availSysRam ? totalSysRam - availSysRam : 0;
+            double loadPct = totalSysRam > 0 ? (double)inUse / totalSysRam * 100.0 : 0.0;
+            ulong combinedPhysical = totalSysRam + distinctVram;
+
+            CombinedMemoryHeadline =
+                $"Combined Physical Hardware Memory (RAM + VRAM): {FormatBytes(combinedPhysical)}";
+            SystemRamSummary =
+                $"Host RAM: {FormatBytes(inUse)} in use / {FormatBytes(totalSysRam)} total ({loadPct:F0}%) · {FormatBytes(availSysRam)} available";
+            VramSummary =
+                $"Distinct Dedicated VRAM across Hardware GPUs: {FormatBytes(distinctVram)}";
+            SharedPoolSummary =
+                $"WDDM Shared GPU Pool: {FormatBytes(sharedPool)} (host-RAM backed, not added physical VRAM)";
             StatusMessage = "Live telemetry updated via unifierRam_sdk.dll.";
         }
         catch (Exception ex)

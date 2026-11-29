@@ -10,7 +10,7 @@ using namespace unifierram;
 
 }  // namespace
 
-TEST(UiControllerTest, InitializesLiveTelemetrySwitchesTabsAndProfilesCleanly) {
+TEST(UiControllerTest, InitializesCombinedMemoryHistorySwitchesSectionsAndProfiles) {
     std::atomic<int> wakeCount{0};
     ui::UiController controller([&wakeCount]() {
         wakeCount.fetch_add(1, std::memory_order_relaxed);
@@ -22,15 +22,25 @@ TEST(UiControllerTest, InitializesLiveTelemetrySwitchesTabsAndProfilesCleanly) {
     EXPECT_TRUE(snap.systemMemory.valid);
     EXPECT_GE(snap.adapters.size(), 1u);
     EXPECT_GE(snap.pipelineSize, 1u);
-
-    controller.SetActiveTab(ui::UiTab::BenchmarkLab);
+    EXPECT_GE(snap.systemRamHistoryPct.size(), 1u);
     EXPECT_EQ(
-        static_cast<int>(controller.Snapshot().activeTab),
-        static_cast<int>(ui::UiTab::BenchmarkLab));
+        snap.unified.combinedPhysicalHardwareBytes,
+        snap.unified.systemTotalPhysicalBytes + snap.unified.distinctDedicatedVramBytes);
+
+    controller.SetActiveSection(ui::UiSection::BenchmarkLab);
+    EXPECT_EQ(
+        static_cast<int>(controller.Snapshot().activeSection),
+        static_cast<int>(ui::UiSection::BenchmarkLab));
+
+    controller.SelectAdapterSection(0);
+    snap = controller.Snapshot();
+    EXPECT_EQ(
+        static_cast<int>(snap.activeSection),
+        static_cast<int>(ui::UiSection::AdapterDetail));
+    EXPECT_EQ(snap.selectedAdapterIndex, 0u);
 
     controller.SetActiveProfile("Gaming");
-    snap = controller.Snapshot();
-    EXPECT_EQ(snap.activeProfileName, "Gaming");
+    EXPECT_EQ(controller.Snapshot().activeProfileName, "Gaming");
 
     controller.SetActiveProfile("Balanced");
     EXPECT_EQ(controller.Snapshot().activeProfileName, "Balanced");

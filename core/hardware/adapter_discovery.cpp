@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
+#include <psapi.h>
 #include <wrl/client.h>
 
 #include "core/safety/com_utils.hpp"
@@ -185,6 +186,20 @@ bool DxgiD3d12HardwareProbe::QuerySystemMemory(SystemMemorySnapshot& outSystem) 
     outSystem.availablePhysicalBytes = status.ullAvailPhys;
     outSystem.totalPageFileBytes = status.ullTotalPageFile;
     outSystem.availablePageFileBytes = status.ullAvailPageFile;
+
+    PERFORMANCE_INFORMATION perfInfo{};
+    perfInfo.cb = sizeof(perfInfo);
+    if (K32GetPerformanceInfo(&perfInfo, sizeof(perfInfo)) != FALSE && perfInfo.PageSize > 0) {
+        const std::uint64_t pageBytes = static_cast<std::uint64_t>(perfInfo.PageSize);
+        outSystem.performanceInfoValid = true;
+        outSystem.systemCacheBytes = static_cast<std::uint64_t>(perfInfo.SystemCache) * pageBytes;
+        outSystem.kernelPagedBytes = static_cast<std::uint64_t>(perfInfo.KernelPaged) * pageBytes;
+        outSystem.kernelNonPagedBytes =
+            static_cast<std::uint64_t>(perfInfo.KernelNonpaged) * pageBytes;
+        outSystem.processCount = perfInfo.ProcessCount;
+        outSystem.threadCount = perfInfo.ThreadCount;
+        outSystem.handleCount = perfInfo.HandleCount;
+    }
     return true;
 }
 

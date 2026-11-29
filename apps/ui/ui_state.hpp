@@ -15,6 +15,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -25,10 +26,37 @@
 
 namespace unifierram::ui {
 
-enum class UiTab {
-    Overview = 0,
-    BenchmarkLab = 1,
-    PolicyAndSafety = 2
+inline constexpr std::size_t kUiHistorySamples = 60;
+
+enum class UiSection {
+    UnifiedMemory = 0,
+    SystemRam = 1,
+    AdapterDetail = 2,
+    BenchmarkLab = 3,
+    PolicyAndSafety = 4
+};
+
+struct UnifiedMemorySummary {
+    std::uint64_t systemTotalPhysicalBytes{0};
+    std::uint64_t systemInUseBytes{0};
+    std::uint64_t systemAvailableBytes{0};
+    std::uint64_t systemCommittedBytes{0};
+    std::uint64_t systemCommitLimitBytes{0};
+
+    std::uint64_t distinctDedicatedVramBytes{0};
+    std::uint64_t sharedGpuSystemPoolBytes{0};
+    std::uint64_t combinedPhysicalHardwareBytes{0};
+
+    std::uint64_t totalProcessLocalBudgetBytes{0};
+    std::uint64_t totalProcessLocalUsageBytes{0};
+    std::uint64_t totalProcessNonLocalBudgetBytes{0};
+    std::uint64_t totalProcessNonLocalUsageBytes{0};
+
+    double systemRamUsagePercent{0.0};
+    double commitUsagePercent{0.0};
+    double processGpuLocalUsagePercent{0.0};
+    double combinedActivePercent{0.0};
+    memory::PressureLevel worstPressure{memory::PressureLevel::Normal};
 };
 
 struct AdapterViewModel {
@@ -36,10 +64,12 @@ struct AdapterViewModel {
     hardware::AdapterMemorySample sample{};
     memory::AdapterPressureEvaluation pressure{};
     memory::PolicyRecommendation recommendation{};
+    std::vector<double> localHistoryPct;
+    std::vector<double> nonLocalHistoryPct;
 };
 
 struct UiRenderSnapshot {
-    UiTab activeTab{UiTab::Overview};
+    UiSection activeSection{UiSection::UnifiedMemory};
     std::string activeProfileName{"Balanced"};
     std::string activeProfileDescription;
     memory::PressureThresholds activeThresholds{};
@@ -56,9 +86,15 @@ struct UiRenderSnapshot {
     std::chrono::milliseconds samplingInterval{1000};
 
     hardware::SystemMemorySnapshot systemMemory{};
+    UnifiedMemorySummary unified{};
     bool anySystemRamLow{false};
     bool anySystemCommitLow{false};
     std::vector<AdapterViewModel> adapters;
+
+    std::vector<double> systemRamHistoryPct;
+    std::vector<double> commitHistoryPct;
+    std::vector<double> combinedActiveHistoryPct;
+    std::vector<double> gpuLocalHistoryPct;
 
     std::uint32_t selectedAdapterIndex{0};
     std::uint32_t expIterations{20};
@@ -70,13 +106,13 @@ struct UiRenderSnapshot {
     std::vector<optimization::StoredBenchmarkRecord> history;
 
     bool serviceConnected{false};
-    std::string serviceStatus{"Not probed yet (running direct native core)"};
+    std::string serviceStatus{"Direct native core active (optional service host offline)"};
     std::string dbPath;
     std::string statusBanner{"Live read-only telemetry active."};
 };
 
-/// Thread-safe backend coordinator driving telemetry collection, D3D12 experiments,
-/// SQLite persistence, and optional service IPC checks for the native desktop UI.
+/// Thread-safe backend coordinator driving Task Manager-style telemetry history,
+/// combined RAM + VRAM topology, D3D12 experiments, SQLite persistence, and service IPC.
 class UiController {
 public:
     using WakeUiCallback = std::function<void()>;
@@ -92,9 +128,10 @@ public:
 
     [[nodiscard]] UiRenderSnapshot Snapshot() const;
 
-    void SetActiveTab(UiTab tab);
+    void SetActiveSection(UiSection section);
+    void SelectAdapterSection(std::uint32_t adapterIndex);
+    void SelectTargetAdapter(std::uint32_t adapterIndex);
     void SetActiveProfile(const std::string& profileName);
-    void SelectAdapter(std::uint32_t adapterIndex);
     void SetExperimentIterations(std::uint32_t iterations);
     void SetExperimentBufferKb(std::uint32_t sizeKb);
     void TriggerImmediateRefresh();
@@ -103,8 +140,16 @@ public:
     void ResetSafetyFallback();
 
 private:
+    struct AdapterHistorySeries {
+        hardware::AdapterLuid luid{};
+        std::uint32_t adapterIndex{0};
+        std::deque<double> localPct;
+        std::deque<double> nonLocalPct;
+    };
+
     void ReloadHistoryLocked();
-    void RebuildEvaluationsLocked();
+    void RecordHistoryLocked(const monitoring::TelemetrySnapshot& snap, const UnifiedMemorySummary& unified);
+    void RebuildEvaluationsLocked(bool appendHistory);
     void NotifyUi();
 
     WakeUiCallback wakeUi_;
@@ -114,7 +159,7 @@ private:
     monitoring::DxgiBudgetWatcher budgetWatcher_;
 
     mutable std::mutex mutex_;
-    UiTab activeTab_{UiTab::Overview};
+    UiSection activeSection_{UiSection::UnifiedMemory};
     optimization::ProfileManager profiles_;
     memory::PressureDetector detector_;
     memory::PolicyEngine policy_;
@@ -124,7 +169,14 @@ private:
 
     std::vector<hardware::AdapterStaticInfo> staticAdapters_;
     std::optional<monitoring::TelemetrySnapshot> latestTelemetry_;
+    UnifiedMemorySummary unifiedSummary_{};
     std::vector<AdapterViewModel> adapterViews_;
+
+    std::deque<double> systemRamHistory_;
+    std::deque<double> commitHistory_;
+    std::deque<double> combinedActiveHistory_;
+    std::deque<double> gpuLocalHistory_;
+    std::vector<AdapterHistorySeries> adapterHistories_;
 
     std::uint32_t selectedAdapterIndex_{0};
     std::uint32_t expIterations_{20};

@@ -3,7 +3,6 @@
 #include <windows.h>
 
 #include "apps/service/ipc_protocol.hpp"
-#include "core/safety/com_utils.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -26,6 +25,27 @@ namespace {
     return "unifierRam_ui.db";
 }
 
+void PushBoundedSample(std::deque<double>& series, double value) {
+    if (series.size() >= kUiHistorySamples) {
+        series.pop_front();
+    }
+    series.push_back(std::clamp(value, 0.0, 100.0));
+}
+
+[[nodiscard]] int PressureRank(memory::PressureLevel level) noexcept {
+    switch (level) {
+        case memory::PressureLevel::Critical:
+            return 3;
+        case memory::PressureLevel::Warning:
+            return 2;
+        case memory::PressureLevel::Normal:
+            return 1;
+        case memory::PressureLevel::Unknown:
+        default:
+            return 0;
+    }
+}
+
 }  // namespace
 
 UiController::UiController(WakeUiCallback wakeUi)
@@ -39,7 +59,7 @@ UiController::UiController(WakeUiCallback wakeUi)
               {
                   std::scoped_lock lock(mutex_);
                   latestTelemetry_ = snap;
-                  RebuildEvaluationsLocked();
+                  RebuildEvaluationsLocked(true);
               }
               NotifyUi();
           }),
@@ -108,14 +128,107 @@ void UiController::ReloadHistoryLocked() {
     history_ = store_->ListRecentBenchmarks(12, err);
 }
 
-void UiController::RebuildEvaluationsLocked() {
+void UiController::RecordHistoryLocked(
+    const monitoring::TelemetrySnapshot& snap,
+    const UnifiedMemorySummary& unified) {
+    PushBoundedSample(systemRamHistory_, unified.systemRamUsagePercent);
+    PushBoundedSample(commitHistory_, unified.commitUsagePercent);
+    PushBoundedSample(combinedActiveHistory_, unified.combinedActivePercent);
+    PushBoundedSample(gpuLocalHistory_, unified.processGpuLocalUsagePercent);
+
+    for (const auto& sample : snap.adapters) {
+        auto it = std::find_if(
+            adapterHistories_.begin(),
+            adapterHistories_.end(),
+            [&](const AdapterHistorySeries& entry) {
+                return entry.luid == sample.luid && entry.adapterIndex == sample.adapterIndex;
+            });
+        if (it == adapterHistories_.end()) {
+            adapterHistories_.push_back(AdapterHistorySeries{sample.luid, sample.adapterIndex});
+            it = adapterHistories_.end() - 1;
+        }
+        PushBoundedSample(it->localPct, sample.localSegment.UsageRatio().value_or(0.0) * 100.0);
+        PushBoundedSample(
+            it->nonLocalPct, sample.nonLocalSegment.UsageRatio().value_or(0.0) * 100.0);
+    }
+}
+
+void UiController::RebuildEvaluationsLocked(bool appendHistory) {
     adapterViews_.clear();
+    unifiedSummary_ = UnifiedMemorySummary{};
     if (!latestTelemetry_.has_value()) {
         return;
     }
 
+    const auto& sys = latestTelemetry_->systemMemory;
+    if (sys.valid) {
+        unifiedSummary_.systemTotalPhysicalBytes = sys.totalPhysicalBytes;
+        unifiedSummary_.systemAvailableBytes =
+            std::min(sys.availablePhysicalBytes, sys.totalPhysicalBytes);
+        unifiedSummary_.systemInUseBytes =
+            sys.totalPhysicalBytes - unifiedSummary_.systemAvailableBytes;
+        unifiedSummary_.systemCommitLimitBytes = sys.totalPageFileBytes;
+        const std::uint64_t availCommit =
+            std::min(sys.availablePageFileBytes, sys.totalPageFileBytes);
+        unifiedSummary_.systemCommittedBytes = sys.totalPageFileBytes - availCommit;
+
+        if (sys.totalPhysicalBytes > 0) {
+            unifiedSummary_.systemRamUsagePercent =
+                (static_cast<double>(unifiedSummary_.systemInUseBytes) /
+                 static_cast<double>(sys.totalPhysicalBytes)) *
+                100.0;
+        }
+        if (sys.totalPageFileBytes > 0) {
+            unifiedSummary_.commitUsagePercent =
+                (static_cast<double>(unifiedSummary_.systemCommittedBytes) /
+                 static_cast<double>(sys.totalPageFileBytes)) *
+                100.0;
+        }
+    }
+
     const auto now = std::chrono::steady_clock::now();
     const auto evals = detector_.EvaluateSnapshot(*latestTelemetry_, now);
+
+    for (const auto& sample : latestTelemetry_->adapters) {
+        if (sample.kind == hardware::AdapterKind::Hardware) {
+            unifiedSummary_.distinctDedicatedVramBytes += sample.dedicatedVideoMemoryBytes;
+            unifiedSummary_.sharedGpuSystemPoolBytes = std::max(
+                unifiedSummary_.sharedGpuSystemPoolBytes, sample.sharedSystemMemoryBytes);
+            if (sample.localSegment.supported) {
+                unifiedSummary_.totalProcessLocalBudgetBytes += sample.localSegment.budgetBytes;
+                unifiedSummary_.totalProcessLocalUsageBytes += sample.localSegment.currentUsageBytes;
+            }
+            if (sample.nonLocalSegment.supported) {
+                unifiedSummary_.totalProcessNonLocalBudgetBytes +=
+                    sample.nonLocalSegment.budgetBytes;
+                unifiedSummary_.totalProcessNonLocalUsageBytes +=
+                    sample.nonLocalSegment.currentUsageBytes;
+            }
+        }
+    }
+
+    unifiedSummary_.combinedPhysicalHardwareBytes =
+        unifiedSummary_.systemTotalPhysicalBytes + unifiedSummary_.distinctDedicatedVramBytes;
+
+    if (unifiedSummary_.totalProcessLocalBudgetBytes > 0) {
+        unifiedSummary_.processGpuLocalUsagePercent =
+            (static_cast<double>(unifiedSummary_.totalProcessLocalUsageBytes) /
+             static_cast<double>(unifiedSummary_.totalProcessLocalBudgetBytes)) *
+            100.0;
+    }
+
+    if (unifiedSummary_.combinedPhysicalHardwareBytes > 0) {
+        const std::uint64_t combinedUsed =
+            unifiedSummary_.systemInUseBytes + unifiedSummary_.totalProcessLocalUsageBytes;
+        unifiedSummary_.combinedActivePercent =
+            (static_cast<double>(combinedUsed) /
+             static_cast<double>(unifiedSummary_.combinedPhysicalHardwareBytes)) *
+            100.0;
+    }
+
+    if (appendHistory) {
+        RecordHistoryLocked(*latestTelemetry_, unifiedSummary_);
+    }
 
     for (std::size_t i = 0; i < latestTelemetry_->adapters.size(); ++i) {
         AdapterViewModel vm{};
@@ -134,8 +247,23 @@ void UiController::RebuildEvaluationsLocked() {
             vm.staticInfo.d3d12Architecture = vm.sample.d3d12Architecture;
         }
         vm.pressure = evals[i];
-        vm.recommendation =
-            policy_.Recommend(vm.sample, latestTelemetry_->systemMemory, vm.pressure);
+        vm.recommendation = policy_.Recommend(vm.sample, sys, vm.pressure);
+
+        if (PressureRank(vm.pressure.level) > PressureRank(unifiedSummary_.worstPressure)) {
+            unifiedSummary_.worstPressure = vm.pressure.level;
+        }
+
+        const auto histIt = std::find_if(
+            adapterHistories_.begin(),
+            adapterHistories_.end(),
+            [&](const AdapterHistorySeries& entry) {
+                return entry.luid == vm.sample.luid && entry.adapterIndex == vm.sample.adapterIndex;
+            });
+        if (histIt != adapterHistories_.end()) {
+            vm.localHistoryPct.assign(histIt->localPct.begin(), histIt->localPct.end());
+            vm.nonLocalHistoryPct.assign(histIt->nonLocalPct.begin(), histIt->nonLocalPct.end());
+        }
+
         adapterViews_.push_back(std::move(vm));
     }
 
@@ -147,7 +275,7 @@ void UiController::RebuildEvaluationsLocked() {
 UiRenderSnapshot UiController::Snapshot() const {
     std::scoped_lock lock(mutex_);
     UiRenderSnapshot snap{};
-    snap.activeTab = activeTab_;
+    snap.activeSection = activeSection_;
 
     const auto& prof = profiles_.ActiveProfile();
     snap.activeProfileName = prof.name;
@@ -168,11 +296,18 @@ UiRenderSnapshot UiController::Snapshot() const {
         snap.sequenceId = latestTelemetry_->sequenceId;
         snap.systemMemory = latestTelemetry_->systemMemory;
     }
+    snap.unified = unifiedSummary_;
     snap.adapters = adapterViews_;
     for (const auto& ad : snap.adapters) {
         snap.anySystemRamLow = snap.anySystemRamLow || ad.pressure.systemRamCriticallyLow;
         snap.anySystemCommitLow = snap.anySystemCommitLow || ad.pressure.systemCommitCriticallyLow;
     }
+
+    snap.systemRamHistoryPct.assign(systemRamHistory_.begin(), systemRamHistory_.end());
+    snap.commitHistoryPct.assign(commitHistory_.begin(), commitHistory_.end());
+    snap.combinedActiveHistoryPct.assign(
+        combinedActiveHistory_.begin(), combinedActiveHistory_.end());
+    snap.gpuLocalHistoryPct.assign(gpuLocalHistory_.begin(), gpuLocalHistory_.end());
 
     snap.selectedAdapterIndex = selectedAdapterIndex_;
     snap.expIterations = expIterations_;
@@ -190,10 +325,27 @@ UiRenderSnapshot UiController::Snapshot() const {
     return snap;
 }
 
-void UiController::SetActiveTab(UiTab tab) {
+void UiController::SetActiveSection(UiSection section) {
     {
         std::scoped_lock lock(mutex_);
-        activeTab_ = tab;
+        activeSection_ = section;
+    }
+    NotifyUi();
+}
+
+void UiController::SelectAdapterSection(std::uint32_t adapterIndex) {
+    {
+        std::scoped_lock lock(mutex_);
+        selectedAdapterIndex_ = adapterIndex;
+        activeSection_ = UiSection::AdapterDetail;
+    }
+    NotifyUi();
+}
+
+void UiController::SelectTargetAdapter(std::uint32_t adapterIndex) {
+    {
+        std::scoped_lock lock(mutex_);
+        selectedAdapterIndex_ = adapterIndex;
     }
     NotifyUi();
 }
@@ -212,19 +364,12 @@ void UiController::SetActiveProfile(const std::string& profileName) {
         if (store_) {
             std::string err;
             (void)store_->SaveSettings(
-                optimization::AppSettings{prof.name, static_cast<std::uint32_t>(collector_.Interval().count())},
+                optimization::AppSettings{
+                    prof.name, static_cast<std::uint32_t>(collector_.Interval().count())},
                 err);
         }
-        RebuildEvaluationsLocked();
+        RebuildEvaluationsLocked(false);
         statusBanner_ = "Switched active profile to " + prof.name + ".";
-    }
-    NotifyUi();
-}
-
-void UiController::SelectAdapter(std::uint32_t adapterIndex) {
-    {
-        std::scoped_lock lock(mutex_);
-        selectedAdapterIndex_ = adapterIndex;
     }
     NotifyUi();
 }

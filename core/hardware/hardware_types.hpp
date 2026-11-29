@@ -108,6 +108,13 @@ struct SystemMemorySnapshot {
     std::uint64_t availablePhysicalBytes{0};
     std::uint64_t totalPageFileBytes{0};
     std::uint64_t availablePageFileBytes{0};
+    bool performanceInfoValid{false};
+    std::uint64_t systemCacheBytes{0};
+    std::uint64_t kernelPagedBytes{0};
+    std::uint64_t kernelNonPagedBytes{0};
+    std::uint32_t processCount{0};
+    std::uint32_t threadCount{0};
+    std::uint32_t handleCount{0};
 
     [[nodiscard]] std::optional<double> AvailablePhysicalRatio() const noexcept {
         if (!valid || totalPhysicalBytes == 0) {

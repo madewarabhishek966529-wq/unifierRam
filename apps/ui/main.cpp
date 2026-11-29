@@ -164,11 +164,15 @@ LRESULT CALLBACK MainWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         case WM_KEYDOWN: {
             if (state != nullptr && state->controller) {
                 if (wParam == '1') {
-                    state->controller->SetActiveTab(unifierram::ui::UiTab::Overview);
+                    state->controller->SetActiveSection(unifierram::ui::UiSection::UnifiedMemory);
                 } else if (wParam == '2') {
-                    state->controller->SetActiveTab(unifierram::ui::UiTab::BenchmarkLab);
+                    state->controller->SetActiveSection(unifierram::ui::UiSection::SystemRam);
                 } else if (wParam == '3') {
-                    state->controller->SetActiveTab(unifierram::ui::UiTab::PolicyAndSafety);
+                    state->controller->SelectAdapterSection(0);
+                } else if (wParam == '4') {
+                    state->controller->SetActiveSection(unifierram::ui::UiSection::BenchmarkLab);
+                } else if (wParam == '5') {
+                    state->controller->SetActiveSection(unifierram::ui::UiSection::PolicyAndSafety);
                 } else if (wParam == VK_F5) {
                     state->controller->TriggerImmediateRefresh();
                 }
@@ -228,12 +232,12 @@ int WINAPI wWinMain(
     HWND hwnd = CreateWindowExW(
         0,
         kClassName,
-        L"unifierRam — Unified Memory Intelligence",
+        L"unifierRam — Performance",
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT,
         CW_USEDEFAULT,
-        ScalePx(1220, initialDpi),
-        ScalePx(800, initialDpi),
+        ScalePx(1280, initialDpi),
+        ScalePx(840, initialDpi),
         nullptr,
         nullptr,
         hInstance,

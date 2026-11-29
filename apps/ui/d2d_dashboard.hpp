@@ -13,7 +13,8 @@
 
 namespace unifierram::ui {
 
-/// Hardware-accelerated Direct2D + DirectWrite desktop dashboard renderer.
+/// Hardware-accelerated Direct2D + DirectWrite dashboard implementing the
+/// Stitch "Fluent Precision Telemetry" Windows 11 Task Manager Performance layout.
 class D2dDashboard {
 public:
     D2dDashboard(HWND hwnd, UiController& controller);
@@ -38,39 +39,124 @@ private:
         bool clippedToBody{true};
     };
 
+    struct ChartSeries {
+        const std::vector<double>* samples{nullptr};
+        D2D1_COLOR_F strokeColor{};
+        float fillAlpha{0.18f};
+        bool dashed{false};
+        float strokeWidth{2.0f};
+    };
+
+    struct CompositionSegment {
+        std::wstring label;
+        std::wstring valueText;
+        std::wstring subText;
+        double fraction{0.0};
+        D2D1_COLOR_F color{};
+    };
+
+    struct StatRow {
+        std::wstring key;
+        std::wstring value;
+        D2D1_COLOR_F valueColor{};
+    };
+
     [[nodiscard]] bool EnsureDeviceResources();
     void DiscardDeviceResources() noexcept;
 
-    void DrawHeaderAndNav(
-        const UiRenderSnapshot& snap,
-        float width,
-        float& outContentTop);
-
-    void DrawOverviewTab(
-        const UiRenderSnapshot& snap,
-        float width,
-        float startY,
-        float& outContentBottom);
-
-    void DrawBenchmarkTab(
-        const UiRenderSnapshot& snap,
-        float width,
-        float startY,
-        float& outContentBottom);
-
-    void DrawPolicySafetyTab(
-        const UiRenderSnapshot& snap,
-        float width,
-        float startY,
-        float& outContentBottom);
-
+    void DrawTopBar(const UiRenderSnapshot& snap, float width);
+    void DrawSidebarRail(const UiRenderSnapshot& snap, float height);
     void DrawFooterBar(const UiRenderSnapshot& snap, float width, float height);
+
+    void DrawUnifiedMemoryView(
+        const UiRenderSnapshot& snap,
+        float x,
+        float width,
+        float startY,
+        float& outBottom);
+
+    void DrawSystemRamView(
+        const UiRenderSnapshot& snap,
+        float x,
+        float width,
+        float startY,
+        float& outBottom);
+
+    void DrawAdapterDetailView(
+        const UiRenderSnapshot& snap,
+        float x,
+        float width,
+        float startY,
+        float& outBottom);
+
+    void DrawBenchmarkView(
+        const UiRenderSnapshot& snap,
+        float x,
+        float width,
+        float startY,
+        float& outBottom);
+
+    void DrawPolicySafetyView(
+        const UiRenderSnapshot& snap,
+        float x,
+        float width,
+        float startY,
+        float& outBottom);
+
+    void DrawSectionHeader(
+        const std::wstring& title,
+        const std::wstring& tag,
+        const std::wstring& subtitle,
+        const std::wstring& badgeText,
+        D2D1_COLOR_F badgeColor,
+        const std::wstring& rightMeta,
+        float x,
+        float width,
+        float y);
+
+    void DrawTimeSeriesGraph(
+        D2D1_RECT_F cardRect,
+        const std::wstring& title,
+        const std::wstring& subtitle,
+        const std::wstring& rightHeader,
+        const std::vector<ChartSeries>& seriesList,
+        const std::vector<std::pair<std::wstring, D2D1_COLOR_F>>& legendItems);
+
+    void DrawSparkline(
+        D2D1_RECT_F rect,
+        const std::vector<double>& primary,
+        D2D1_COLOR_F primaryColor,
+        const std::vector<double>* secondary = nullptr,
+        D2D1_COLOR_F secondaryColor = D2D1_COLOR_F{});
+
+    void DrawSeriesPath(
+        D2D1_RECT_F plotRect,
+        const std::vector<double>& samples,
+        D2D1_COLOR_F strokeColor,
+        float fillAlpha,
+        bool dashed,
+        float strokeWidth,
+        bool drawEndpointDot);
+
+    void DrawCompositionBar(
+        D2D1_RECT_F cardRect,
+        const std::wstring& title,
+        const std::wstring& totalTag,
+        const std::wstring& rightSummary,
+        const std::vector<CompositionSegment>& segments);
+
+    void DrawStatCard(
+        D2D1_RECT_F cardRect,
+        const std::wstring& title,
+        const std::wstring& rightTag,
+        D2D1_COLOR_F tagColor,
+        const std::vector<StatRow>& rows);
 
     void DrawRoundedCard(
         D2D1_RECT_F rect,
         D2D1_COLOR_F fillColor,
         D2D1_COLOR_F borderColor,
-        float radius = 10.0f,
+        float radius = 8.0f,
         float strokeWidth = 1.0f);
 
     void DrawPillButton(
@@ -81,11 +167,6 @@ private:
         D2D1_COLOR_F accentColor,
         std::function<void()> onClick,
         bool clippedToBody = true);
-
-    void DrawProgressBar(
-        D2D1_RECT_F rect,
-        double ratio,
-        D2D1_COLOR_F fillColor);
 
     void DrawTextLine(
         const std::wstring& text,
@@ -98,14 +179,19 @@ private:
 
     Microsoft::WRL::ComPtr<ID2D1Factory> d2dFactory_;
     Microsoft::WRL::ComPtr<IDWriteFactory> dwriteFactory_;
+    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> dashedStroke_;
+    Microsoft::WRL::ComPtr<ID2D1StrokeStyle> dottedStroke_;
     Microsoft::WRL::ComPtr<ID2D1HwndRenderTarget> renderTarget_;
     Microsoft::WRL::ComPtr<ID2D1SolidColorBrush> brush_;
 
     Microsoft::WRL::ComPtr<IDWriteTextFormat> titleFormat_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> headlineXlFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> headingFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> bodyBoldFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> bodyFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> captionFormat_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> monoFormat_;
+    Microsoft::WRL::ComPtr<IDWriteTextFormat> monoRightFormat_;
     Microsoft::WRL::ComPtr<IDWriteTextFormat> centerFormat_;
 
     std::vector<HitZone> hitZones_;
